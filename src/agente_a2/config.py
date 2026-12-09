@@ -74,8 +74,20 @@ class ConfigA2:
     sal_pseudonimo: str = field(default_factory=lambda: _env("A2_SAL_PSEUDONIMO", "sinergia-dev"))
     retencao_dias: int = field(default_factory=lambda: int(_env("A2_RETENCAO_DIAS", "180")))
 
+    # Avaliação com LLM juiz
+    juiz_modelo: str | None = field(default_factory=lambda: os.getenv("JUIZ_MODELO") or None)
+    juiz_temperatura: float = field(default_factory=lambda: _float("JUIZ_TEMPERATURA", 0.0))
+    juiz_timeout_s: float = field(default_factory=lambda: _float("JUIZ_TIMEOUT_S", 60.0))
+    juiz_pausa_s: float = field(default_factory=lambda: _float("JUIZ_PAUSA_S", 0.5))
+    pasta_avaliacoes: Path = field(default_factory=lambda: Path(_env("A2_PASTA_AVALIACOES", str(RAIZ / "avaliacoes"))))
+    pasta_datasets: Path = field(default_factory=lambda: Path(_env("A2_PASTA_DATASETS", str(RAIZ / "datasets"))))
+
     def limiar_cosseno_efetivo(self) -> float:
         if self.limiar_cosseno is not None:
             return self.limiar_cosseno
         # Valores iniciais; o comando `calibrar` sugere o ajuste fino.
         return 0.30 if self.embeddings_provedor == "hashing" else 0.45
+
+    def juiz_modelo_efetivo(self) -> tuple[str, bool]:
+        modelo = self.juiz_modelo or self.groq_modelo
+        return modelo, (modelo == self.groq_modelo)
