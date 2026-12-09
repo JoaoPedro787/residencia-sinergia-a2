@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from .rag.recuperador import Recuperador
+from ..rag.recuperador import Recuperador
 
 # Perguntas que NÃO devem ser respondidas pelas bases (calibra falso positivo).
 PERGUNTAS_FORA = [
