@@ -387,6 +387,209 @@ def avaliacao() -> dict:
             "limiar_atual": c.config.limiar_cosseno_efetivo()}
 
 
+# ------------------------------------------------------------------ avaliação com LLM judge
+
+_job_trava = threading.Lock()
+_job_julgamento: dict[str, Any] = {
+    "rodando": False,
+    "run_id": None,
+    "feitos": 0,
+    "total": 0,
+    "erro": None,
+    "dataset": None,
+}
+
+
+def _criar_juiz(cfg: ConfigA2):
+    from ..avaliacao.juiz import Juiz
+    from ..llm.cliente import ClienteGroq
+
+    modelo, _ = cfg.juiz_modelo_efetivo()
+    return Juiz(ClienteGroq(cfg.groq_api_key or "", modelo, cfg.juiz_temperatura, cfg.juiz_timeout_s))
+
+
+def _arquivo_dataset(pasta: Path, nome: str) -> Path:
+    if not nome or "/" in nome or "\\" in nome or ".." in nome or not nome.endswith(".json"):
+        raise HTTPException(400, "Nome de dataset inválido")
+    base = pasta.resolve()
+    alvo = (base / nome).resolve()
+    if alvo.parent != base:
+        raise HTTPException(400, "Caminho de dataset inválido")
+    if not alvo.is_file():
+        raise HTTPException(404, "Dataset não encontrado")
+    return alvo
+
+
+class PedidoJulgamento(BaseModel):
+    dataset: str = Field(min_length=1, max_length=160)
+    limite: int | None = Field(default=None, ge=1)
+    so_revisados: bool = False
+    tipos: list[str] | None = None
+    sem_juiz: bool = False
+
+
+@app.get("/api/julgamento/datasets", tags=["julgamento"])
+def julgamento_datasets() -> list[dict]:
+    from ..avaliacao.dataset import carregar
+
+    pasta = ctx().config.pasta_datasets
+    if not pasta.is_dir():
+        return []
+    saida = []
+    for arq in sorted(pasta.glob("*.json")):
+        try:
+            ds = carregar(arq)
+            saida.append({
+                "arquivo": arq.name,
+                "nome": ds.nome,
+                "versao": ds.versao,
+                "descricao": ds.descricao,
+                "data_referencia": ds.data_referencia.isoformat(),
+                "total": len(ds.casos),
+                "revisados": sum(1 for x in ds.casos if x.revisado),
+                "valido": True,
+                "erro": None,
+            })
+        except Exception as e:
+            saida.append({
+                "arquivo": arq.name,
+                "nome": arq.stem,
+                "versao": None,
+                "descricao": "",
+                "data_referencia": None,
+                "total": 0,
+                "revisados": 0,
+                "valido": False,
+                "erro": str(e)[:200],
+            })
+    return saida
+
+
+@app.post("/api/julgamento", tags=["julgamento"])
+def julgamento_iniciar(p: PedidoJulgamento) -> dict:
+    from ..avaliacao.dataset import carregar, sha256
+    from ..avaliacao.executor import executar_avaliacao
+    from ..avaliacao.relatorio import salvar_relatorio
+
+    c = ctx()
+    arq = _arquivo_dataset(c.config.pasta_datasets, p.dataset)
+    if not p.sem_juiz and not c.config.groq_api_key:
+        raise HTTPException(400, "GROQ_API_KEY não configurada para rodar o LLM juiz.")
+
+    try:
+        ds = carregar(arq)
+        digest = sha256(arq)
+    except Exception as e:
+        raise HTTPException(422, f"Dataset inválido: {str(e)[:240]}")
+
+    casos = list(ds.casos)
+    if p.so_revisados:
+        casos = [x for x in casos if x.revisado]
+    if p.tipos:
+        permitidos = set(p.tipos)
+        casos = [x for x in casos if x.tipo in permitidos]
+    if p.limite is not None:
+        casos = casos[: p.limite]
+    if not casos:
+        raise HTTPException(400, "Nenhum caso selecionado após aplicar os filtros.")
+
+    with _job_trava:
+        if _job_julgamento["rodando"]:
+            raise HTTPException(409, "Já existe uma avaliação com LLM juiz em andamento.")
+        _job_julgamento.update({
+            "rodando": True,
+            "run_id": None,
+            "feitos": 0,
+            "total": len(casos),
+            "erro": None,
+            "dataset": arq.name,
+        })
+
+    def _correr() -> None:
+        try:
+            juiz = None if p.sem_juiz else _criar_juiz(c.config)
+            agente = c.agente(usar_llm=not p.sem_juiz)
+
+            def _prog(feitos: int, total: int, _cid: str) -> None:
+                with _job_trava:
+                    _job_julgamento["feitos"] = feitos
+                    _job_julgamento["total"] = total
+
+            exe = executar_avaliacao(
+                ds,
+                agente,
+                juiz,
+                limite=p.limite,
+                so_revisados=p.so_revisados,
+                tipos=p.tipos,
+                pausa_s=c.config.juiz_pausa_s if juiz else 0.0,
+                progresso=_prog,
+                dataset_path=arq,
+                dataset_sha256=digest,
+            )
+            pasta_run = salvar_relatorio(exe, c.config.pasta_avaliacoes)
+            with _job_trava:
+                _job_julgamento["run_id"] = pasta_run.name
+        except Exception as e:
+            log.exception("Falha na avaliação com LLM juiz")
+            with _job_trava:
+                _job_julgamento["erro"] = f"{type(e).__name__}: {str(e)[:240]}"
+        finally:
+            with _job_trava:
+                _job_julgamento["rodando"] = False
+
+    threading.Thread(target=_correr, daemon=True, name="a2-llm-judge").start()
+    return {"rodando": True, "dataset": arq.name, "total": len(casos)}
+
+
+@app.get("/api/julgamento/status", tags=["julgamento"])
+def julgamento_status() -> dict:
+    with _job_trava:
+        return {
+            "rodando": _job_julgamento["rodando"],
+            "run_id": _job_julgamento["run_id"],
+            "feitos": _job_julgamento["feitos"],
+            "total": _job_julgamento["total"],
+            "erro": _job_julgamento["erro"],
+        }
+
+
+@app.get("/api/julgamento/execucoes", tags=["julgamento"])
+def julgamento_execucoes() -> list[dict]:
+    from ..avaliacao.relatorio import ler_historico
+
+    return ler_historico(ctx().config.pasta_avaliacoes)
+
+
+@app.get("/api/julgamento/execucoes/{run_id}", tags=["julgamento"])
+def julgamento_execucao(run_id: str) -> dict:
+    from ..avaliacao.relatorio import ler_execucao
+
+    try:
+        return ler_execucao(ctx().config.pasta_avaliacoes, run_id)
+    except ValueError:
+        raise HTTPException(400, "run_id inválido")
+    except FileNotFoundError:
+        raise HTTPException(404, "Execução não encontrada")
+
+
+@app.get("/api/julgamento/execucoes/{run_id}/csv", tags=["julgamento"])
+def julgamento_csv(run_id: str, arquivo: Literal["casos", "resumo"] = "casos") -> Response:
+    from ..avaliacao.relatorio import caminho_csv
+
+    try:
+        caminho = caminho_csv(ctx().config.pasta_avaliacoes, run_id, arquivo)
+    except ValueError:
+        raise HTTPException(400, "run_id inválido")
+    except FileNotFoundError:
+        raise HTTPException(404, "CSV não encontrado")
+    return Response(
+        caminho.read_bytes(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{run_id}_{arquivo}.csv"'},
+    )
+
+
 # ------------------------------------------------------------------ front compilado (SPA)
 
 if (DIST / "assets").exists():

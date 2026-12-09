@@ -67,6 +67,20 @@ export const api = {
   fixtures: () => req('/api/fixtures'),
   playground: (corpo) => req('/api/playground', { method: 'POST', body: corpo }),
   avaliacao: () => req('/api/avaliacao', { method: 'POST' }),
+  julgamentoDatasets: () => req('/api/julgamento/datasets'),
+  julgamentoIniciar: (corpo) => req('/api/julgamento', { method: 'POST', body: corpo }),
+  julgamentoStatus: () => req('/api/julgamento/status'),
+  julgamentoExecucoes: () => req('/api/julgamento/execucoes'),
+  julgamentoExecucao: (runId) => req(`/api/julgamento/execucoes/${encodeURIComponent(runId)}`),
+  julgamentoBaixarCsv: async (runId, arquivo = 'casos') => {
+    const r = await chamar(`/api/julgamento/execucoes/${encodeURIComponent(runId)}/csv${qs({ arquivo })}`)
+    if (!r.ok) throw new Error(`${r.status} · falha ao baixar CSV`)
+    const nome = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || `${runId}_${arquivo}.csv`
+    const url = URL.createObjectURL(await r.blob())
+    const a = document.createElement('a')
+    a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 2000)
+  },
   // Download com o token no cabeçalho (link direto não levaria o token).
   exportar: async (formato, filtros) => {
     const r = await chamar(`/api/exportar${qs({ formato, ...filtros })}`)
