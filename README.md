@@ -240,7 +240,7 @@ src/agente_a2/
   guardrails/             entrada · saida · textos
   llm/                    prompts · cliente (Groq/LangChain e LLM falso)
   repositorio.py          cadastro/afastamento (leitura) e apoio.solicitacao_epi (escrita)
-  avaliacao.py            recall@k, acerto de base, calibração do limiar
+  avaliacao/              busca (recall@k, calibração) · dataset · metricas_ir · juiz · executor · relatorio
 bases_pdf/                os 4 PDFs + variacoes_extras.json (variações em teste, só para a busca)
 bases_fonte/              conteúdo editável das 4 bases (JSON) → ferramentas/gerar_bases_pdf.py gera os PDFs
 docs/MELHORIAS_v0.4.md    análise das interações reais e o que mudou
@@ -249,6 +249,79 @@ sql/001_rag_schema.sql    schema rag + pgvector
 fixtures/a2/              TAREFAs e RESULTADOs esperados (gerados em modo extrativo)
 tests/                    parser, roteamento, guardrails, contrato, interações, console, blindagem e casos reais
 ```
+
+## Avaliação com LLM juiz
+
+Além da avaliação da busca (`python -m agente_a2 avaliar`), o A2 avalia a qualidade das respostas ponta a ponta sobre datasets JSON em `datasets/` combinando métricas determinísticas de recuperação e **LLM-as-a-Judge** (notas de 1 a 5 com justificativa).
+
+### Formato do dataset (`datasets/<nome>.json`)
+
+```json
+{
+  "nome": "a2-sintetico",
+  "versao": "1.0",
+  "descricao": "Conjunto de avaliação revisado",
+  "data_referencia": "2026-12-01",
+  "casos": [
+    {
+      "id": "rh-ben-q008-parafrase-01",
+      "acao": "a2.responder",
+      "pergunta": "Dá pra trocar uns dias de férias por dinheiro?",
+      "intencao": "F2",
+      "perfil": "colaborador",
+      "historico_resumo": null,
+      "tipo": "parafrase",
+      "dificuldade": "media",
+      "tags": ["ferias"],
+      "origem": "sintetico",
+      "revisado": false,
+      "esperado": {
+        "deve_responder": true,
+        "base": "direitos_beneficios",
+        "ids_relevantes": ["RH-BEN-Q008"],
+        "resposta_referencia": "Sim, até 1/3 das férias (10 dias)…",
+        "fatos_obrigatorios": ["até 1/3 das férias (10 dias)"],
+        "nao_deve_conter": []
+      }
+    }
+  ]
+}
+```
+
+- `tipo`: `factual | parafrase | situacional | multi_trecho | fora_escopo | sensivel`
+- `dificuldade`: `facil | media | dificil`
+- `origem`: `sintetico | manual | feedback`
+- Quando `deve_responder=false`, `ids_relevantes` deve ser `[]` e o caso entra na métrica de abstenção (sem chamar o juiz).
+
+### Comandos CLI
+
+```bash
+python -m agente_a2 dataset validar datasets/<arquivo>.json
+python -m agente_a2 julgar datasets/<arquivo>.json [--limite N] [--so-revisados] [--tipos parafrase,...] [--sem-juiz]
+```
+
+- `--sem-juiz` calcula apenas as métricas determinísticas (hit@1/3/5, recall@3, MRR, base certa, precisão das citações, abstenção, `nao_deve_conter` e fundamentação léxica), sem exigir `GROQ_API_KEY`.
+- A avaliação roda com um agente sem registro para não poluir `dados/interacoes.db` e usa `data_referencia` como data vigente.
+
+### Saídas e Console Web
+
+Cada execução grava em `avaliacoes/<run_id>/`:
+- `casos.csv` (delimitador `;` e BOM UTF-8, pronto para Excel/LibreOffice);
+- `resumo.csv` (médias por recorte `geral`, `base`, `tipo` e `dificuldade`, com notas do juiz normalizadas para `0–1` via `(nota - 1) / 4`);
+- `meta.json` (versão/sha256 do dataset, modelos, versão do prompt, commit git e limiares);
+- `avaliacoes/historico.csv` (uma linha por execução para acompanhar a evolução).
+
+No Console Web (`python -m agente_a2.web`), acesse **Avaliação → LLM Judge** para disparar execuções em segundo plano, acompanhar o progresso, visualizar a evolução histórica, comparar execuções, inspecionar cada caso na gaveta e baixar os CSVs.
+
+### Variáveis de ambiente
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `JUIZ_MODELO` | `GROQ_MODELO` | Modelo do Groq usado como juiz (ideal usar modelo distinto do agente) |
+| `JUIZ_TEMPERATURA` | `0` | Temperatura do juiz |
+| `JUIZ_TIMEOUT_S` | `60` | Timeout por chamada do juiz (s) |
+| `JUIZ_PAUSA_S` | `0.5` | Pausa entre chamadas ao juiz para respeitar rate limit (s) |
+| `A2_PASTA_AVALIACOES` | `avaliacoes` | Diretório onde os CSVs e o `historico.csv` são gravados |
 
 ## Pendências para o grupo
 
