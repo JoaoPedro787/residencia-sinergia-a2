@@ -41,11 +41,11 @@ export default function Avaliacao() {
           {!r ? <Cartao><Vazio icone={FlaskConical} titulo="Nenhuma avaliação rodada nesta sessão" texto="Leva alguns segundos: são cerca de 370 consultas mais 8 perguntas fora do escopo." /></Cartao> : (
             <>
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-                <Kpi rotulo="Consultas" valor={r.consultas} icone={Target} tom="neutro" />
-                <Kpi rotulo="Recall@1" valor={pct(r.recall_1, 1)} icone={Crosshair} tom="marca" detalhe="ID certo em 1º" />
-                <Kpi rotulo="Recall@3" valor={pct(r.recall_3, 1)} icone={Crosshair} tom="ok" detalhe="ID certo entre os 3" />
-                <Kpi rotulo="Base certa" valor={pct(r.roteamento, 1)} icone={Route} tom="info" detalhe="roteamento entre as 4 bases" />
-                <Kpi rotulo="Fora do escopo aceitas" valor={`${r.fora_aceitas}/${r.fora_total}`} icone={Undo2} tom={r.fora_aceitas ? 'alerta' : 'ok'} detalhe="quanto menor, melhor" />
+                <Kpi rotulo="Consultas" valor={r.consultas} icone={Target} tom="neutro" dica='Total de perguntas extraídas das seções "Também perguntam" das bases de conhecimento para testar a busca.' />
+                <Kpi rotulo="Recall@1" valor={pct(r.recall_1, 1)} icone={Crosshair} tom="marca" detalhe="ID certo em 1º" dica="Percentual de consultas em que o trecho esperado apareceu em 1º lugar no ranking da busca." />
+                <Kpi rotulo="Recall@3" valor={pct(r.recall_3, 1)} icone={Crosshair} tom="ok" detalhe="ID certo entre os 3" dica="Percentual de consultas em que o trecho esperado apareceu entre os 3 primeiros resultados da busca." />
+                <Kpi rotulo="Base certa" valor={pct(r.roteamento, 1)} icone={Route} tom="info" detalhe="roteamento entre as 4 bases" dica="Percentual de consultas em que o roteamento selecionou a base correta entre as 4 bases disponíveis." />
+                <Kpi rotulo="Fora do escopo aceitas" valor={`${r.fora_aceitas}/${r.fora_total}`} icone={Undo2} tom={r.fora_aceitas ? 'alerta' : 'ok'} detalhe="quanto menor, melhor" dica="Quantidade de perguntas fora do escopo que passaram do limiar e foram aceitas pela busca (quanto menor, melhor)." />
               </div>
               <div className="mt-6 grid gap-6 xl:grid-cols-3">
                 <Cartao titulo="Calibração do limiar de cosseno">

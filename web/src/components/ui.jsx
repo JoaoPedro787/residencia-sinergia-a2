@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { Check, Copy, Inbox, Loader2, X } from 'lucide-react'
+import { Check, Copy, HelpCircle, Inbox, Loader2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { TONS } from '../lib/formato'
 
@@ -23,7 +23,42 @@ export function Cartao({ titulo, subtitulo, acoes, children, className, corpo = 
   )
 }
 
-export function Kpi({ rotulo, valor, detalhe, icone: Icone, tom = 'marca' }) {
+export function Dica({ texto, children, posicao = 'cima', alinhamento = 'centro', className }) {
+  if (!texto) return children ?? null
+  const pos = posicao === 'baixo' ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
+  const alin = {
+    centro: 'left-1/2 -translate-x-1/2',
+    esquerda: 'left-0',
+    direita: 'right-0',
+  }[alinhamento]
+  return (
+    <span className={clsx('group/dica relative inline-flex max-w-full items-center gap-1', className)}>
+      {children}
+      <button
+        type="button"
+        tabIndex={0}
+        aria-label={texto}
+        onClick={(e) => e.stopPropagation()}
+        className="inline-flex shrink-0 items-center text-slate-400 transition-colors hover:text-slate-600 focus:text-slate-600 focus:outline-none"
+      >
+        <HelpCircle className="h-3.5 w-3.5" />
+      </button>
+      <span
+        role="tooltip"
+        className={clsx(
+          'pointer-events-none absolute z-50 w-64 whitespace-normal rounded-lg bg-slate-900 px-3 py-2 text-left text-[11px] font-normal normal-case tracking-normal leading-relaxed text-slate-100 shadow-lg',
+          'opacity-0 transition-opacity duration-150 group-hover/dica:opacity-100 group-focus-within/dica:opacity-100',
+          pos,
+          alin,
+        )}
+      >
+        {texto}
+      </span>
+    </span>
+  )
+}
+
+export function Kpi({ rotulo, valor, detalhe, icone: Icone, tom = 'marca', dica }) {
   const fundo = {
     marca: 'bg-marca-50 text-marca-600', ok: 'bg-emerald-50 text-emerald-600', alerta: 'bg-amber-50 text-amber-600',
     bloqueio: 'bg-rose-50 text-rose-600', info: 'bg-sky-50 text-sky-600', neutro: 'bg-slate-100 text-slate-600',
@@ -32,7 +67,13 @@ export function Kpi({ rotulo, valor, detalhe, icone: Icone, tom = 'marca' }) {
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-cartao">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-xs font-medium text-slate-500">{rotulo}</p>
+          {dica ? (
+            <Dica texto={dica} alinhamento="esquerda">
+              <p className="truncate text-xs font-medium text-slate-500">{rotulo}</p>
+            </Dica>
+          ) : (
+            <p className="truncate text-xs font-medium text-slate-500">{rotulo}</p>
+          )}
           <p className="mt-1.5 text-2xl font-semibold tracking-tight text-slate-900">{valor}</p>
         </div>
         {Icone && (

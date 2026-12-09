@@ -7,7 +7,21 @@ import {
 } from 'recharts'
 import { api } from '../api'
 import { BASES, dataHora, ms, nomeBase, pct, rotuloModo } from '../lib/formato'
-import { Botao, Cartao, Carregando, Erro, Gaveta, Interruptor, Kpi, Selo, Vazio } from './ui'
+import { Botao, Cartao, Carregando, Dica, Erro, Gaveta, Interruptor, Kpi, Selo, Vazio } from './ui'
+
+const DICAS_METRICAS = {
+  fidelidade: 'Nota do LLM juiz (1 a 5, normalizada de 0% a 100%) que mede se a resposta é sustentada pelos trechos recuperados, sem inventar fatos ou regras.',
+  relevancia_resposta: 'Nota do LLM juiz (1 a 5, normalizada de 0% a 100%) que avalia se a resposta atende de forma direta, clara e completa à pergunta do colaborador.',
+  correcao: 'Nota do LLM juiz (1 a 5, normalizada de 0% a 100%) que compara a resposta com o gabarito de referência e verifica se os fatos obrigatórios foram cobertos.',
+  relevancia_contexto: 'Nota do LLM juiz (1 a 5, normalizada de 0% a 100%) que mede se os trechos recuperados pela busca contêm a informação necessária para responder à pergunta.',
+  recall_3: 'Proporção dos trechos relevantes do gabarito que apareceram entre os 3 primeiros resultados aceitos na busca (IR determinística).',
+  base_correta: 'Percentual de casos em que o roteamento escolheu a mesma base de conhecimento esperada no gabarito.',
+  abstencao_correta: 'Percentual de casos fora do escopo (que não devem ser respondidos) em que o agente se absteve corretamente em vez de tentar responder.',
+  fundamentacao: 'Medida determinística (0% a 100%) de quanto as frases da resposta têm apoio léxico nos trechos citados como fonte.',
+  ir: 'Recuperação da informação: Recall@3 (fração dos trechos do gabarito no top-3) e MRR (1/posição do 1º trecho relevante), ou se o agente se absteve corretamente.',
+  fatos: 'Quantidade de fatos obrigatórios do gabarito cobertos pela resposta segundo o LLM juiz.',
+  modo: 'Modo de geração usado pelo agente no caso (ex.: LLM, extrativo, fora do escopo ou guardrail) e eventuais alertas.',
+}
 
 const METRICAS_LINHA = [
   { chave: 'fidelidade', nome: 'Fidelidade', cor: '#088575' },
@@ -390,6 +404,7 @@ export default function Julgamento() {
                   icone={ShieldCheck}
                   tom="marca"
                   detalhe={textoDelta(atualHist?.fidelidade, anteriorHist?.fidelidade) ?? 'sustentada pelos trechos'}
+                  dica={DICAS_METRICAS.fidelidade}
                 />
                 <Kpi
                   rotulo="Relevância da resposta"
@@ -397,6 +412,7 @@ export default function Julgamento() {
                   icone={Sparkles}
                   tom="info"
                   detalhe={textoDelta(atualHist?.relevancia_resposta, anteriorHist?.relevancia_resposta) ?? 'atende à pergunta'}
+                  dica={DICAS_METRICAS.relevancia_resposta}
                 />
                 <Kpi
                   rotulo="Correção"
@@ -404,6 +420,7 @@ export default function Julgamento() {
                   icone={CheckCircle2}
                   tom="ok"
                   detalhe={textoDelta(atualHist?.correcao, anteriorHist?.correcao) ?? 'referência e fatos'}
+                  dica={DICAS_METRICAS.correcao}
                 />
                 <Kpi
                   rotulo="Relevância do contexto"
@@ -411,6 +428,7 @@ export default function Julgamento() {
                   icone={Crosshair}
                   tom="neutro"
                   detalhe={textoDelta(atualHist?.relevancia_contexto, anteriorHist?.relevancia_contexto) ?? 'trechos úteis'}
+                  dica={DICAS_METRICAS.relevancia_contexto}
                 />
                 <Kpi
                   rotulo="Recall@3"
@@ -418,6 +436,7 @@ export default function Julgamento() {
                   icone={Crosshair}
                   tom="ok"
                   detalhe={textoDelta(atualHist?.recall_3, anteriorHist?.recall_3) ?? 'relevantes no top-3'}
+                  dica={DICAS_METRICAS.recall_3}
                 />
                 <Kpi
                   rotulo="Base certa"
@@ -425,6 +444,7 @@ export default function Julgamento() {
                   icone={Route}
                   tom="info"
                   detalhe={textoDelta(atualHist?.base_correta, anteriorHist?.base_correta) ?? 'roteamento entre bases'}
+                  dica={DICAS_METRICAS.base_correta}
                 />
                 <Kpi
                   rotulo="Abstenção correta"
@@ -432,6 +452,7 @@ export default function Julgamento() {
                   icone={AlertTriangle}
                   tom="alerta"
                   detalhe={textoDelta(atualHist?.abstencao_correta, anteriorHist?.abstencao_correta) ?? 'casos fora do escopo'}
+                  dica={DICAS_METRICAS.abstencao_correta}
                 />
                 <Kpi
                   rotulo="Fundamentação léxica"
@@ -439,6 +460,7 @@ export default function Julgamento() {
                   icone={ShieldCheck}
                   tom="neutro"
                   detalhe={textoDelta(atualHist?.fundamentacao, anteriorHist?.fundamentacao) ?? 'apoio nas fontes citadas'}
+                  dica={DICAS_METRICAS.fundamentacao}
                 />
               </div>
 
@@ -518,13 +540,13 @@ export default function Julgamento() {
                           <th className="px-4 py-2.5">Caso</th>
                           <th className="px-3 py-2.5">Tipo</th>
                           <th className="px-3 py-2.5">Base</th>
-                          <th className="px-3 py-2.5">IR</th>
-                          <th className="px-3 py-2.5">Fidel.</th>
-                          <th className="px-3 py-2.5">Relev.</th>
-                          <th className="px-3 py-2.5">Corr.</th>
-                          <th className="px-3 py-2.5">Ctx.</th>
-                          <th className="px-3 py-2.5">Fatos</th>
-                          <th className="px-4 py-2.5">Modo</th>
+                          <th className="px-3 py-2.5"><Dica texto={DICAS_METRICAS.ir} posicao="baixo"><span>IR</span></Dica></th>
+                          <th className="px-3 py-2.5"><Dica texto={DICAS_METRICAS.fidelidade} posicao="baixo"><span>Fidel.</span></Dica></th>
+                          <th className="px-3 py-2.5"><Dica texto={DICAS_METRICAS.relevancia_resposta} posicao="baixo"><span>Relev.</span></Dica></th>
+                          <th className="px-3 py-2.5"><Dica texto={DICAS_METRICAS.correcao} posicao="baixo"><span>Corr.</span></Dica></th>
+                          <th className="px-3 py-2.5"><Dica texto={DICAS_METRICAS.relevancia_contexto} posicao="baixo"><span>Ctx.</span></Dica></th>
+                          <th className="px-3 py-2.5"><Dica texto={DICAS_METRICAS.fatos} posicao="baixo" alinhamento="direita"><span>Fatos</span></Dica></th>
+                          <th className="px-4 py-2.5"><Dica texto={DICAS_METRICAS.modo} posicao="baixo" alinhamento="direita"><span>Modo</span></Dica></th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -619,14 +641,16 @@ export default function Julgamento() {
               ) : (
                 <div className="grid gap-3 md:grid-cols-2">
                   {[
-                    ['Fidelidade', casoAberto.nota_fidelidade, casoAberto.just_fidelidade],
-                    ['Relevância da resposta', casoAberto.nota_relevancia_resposta, casoAberto.just_relevancia_resposta],
-                    ['Correção', casoAberto.nota_correcao, casoAberto.just_correcao],
-                    ['Relevância do contexto', casoAberto.nota_relevancia_contexto, casoAberto.just_relevancia_contexto],
-                  ].map(([rotulo, nota, just]) => (
+                    ['Fidelidade', casoAberto.nota_fidelidade, casoAberto.just_fidelidade, DICAS_METRICAS.fidelidade],
+                    ['Relevância da resposta', casoAberto.nota_relevancia_resposta, casoAberto.just_relevancia_resposta, DICAS_METRICAS.relevancia_resposta],
+                    ['Correção', casoAberto.nota_correcao, casoAberto.just_correcao, DICAS_METRICAS.correcao],
+                    ['Relevância do contexto', casoAberto.nota_relevancia_contexto, casoAberto.just_relevancia_contexto, DICAS_METRICAS.relevancia_contexto],
+                  ].map(([rotulo, nota, just, dica]) => (
                     <div key={rotulo} className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-slate-700">{rotulo}</span>
+                        <Dica texto={dica} alinhamento="esquerda">
+                          <span className="text-xs font-semibold text-slate-700">{rotulo}</span>
+                        </Dica>
                         <Selo tom={notaTom(nota)}>{nota}/5</Selo>
                       </div>
                       <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{just || '—'}</p>
